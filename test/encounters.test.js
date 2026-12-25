@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { areaLabel, collectEncounters, formatLevels, methodLabel } from "../src/encounters.js";
+import { areaLabel, collectEncounters, formatLevels, groupEncountersByAverageLevel, methodLabel } from "../src/encounters.js";
 
 const detail = (chance, method = "walk", conditions = []) => ({
   chance, method: { name: method }, min_level: 2, max_level: 4,
@@ -78,4 +78,40 @@ test("shows walking before Super Rod encounters without changing their levels", 
   ]);
   assert.equal(methodLabel("walk"), "Walking");
   assert.equal(methodLabel("super-rod"), "Fishing (Super Rod)");
+});
+
+test("sorts methods by average level with equal weight per row, not encounter rate", () => {
+  const rows = [
+    { method: "walk", levels: [[5, 5]], chance: 99 },
+    { method: "walk", levels: [[15, 15]], chance: 1 },
+    { method: "surf", levels: [[8, 8]], chance: 100 }
+  ];
+  const groups = groupEncountersByAverageLevel(rows);
+  assert.deepEqual(groups.map(([method]) => method), ["surf", "walk"]);
+  assert.deepEqual(groups[1][1], rows.slice(0, 2));
+});
+
+test("averages all available levels across disjoint ranges and keeps ties deterministic", () => {
+  const rows = [
+    { method: "dark-grass", levels: [[8, 8]] },
+    { method: "surf", levels: [[1, 1], [9, 11]] },
+    { method: "walk", levels: [[7, 7]] },
+    { method: "grass-spots", levels: [[7, 7]] }
+  ];
+  assert.deepEqual(groupEncountersByAverageLevel(rows).map(([method]) => method), [
+    "walk", "grass-spots", "surf", "dark-grass"
+  ]);
+});
+
+test("method order reflects the selected game's displayed rows", () => {
+  const rows = [
+    { method: "walk", levels: [[5, 5]], games: ["black-2"] },
+    { method: "walk", levels: [[25, 25]], games: ["white-2"] },
+    { method: "surf", levels: [[10, 10]], games: ["black-2", "white-2"] }
+  ];
+  const methodsFor = (game) => groupEncountersByAverageLevel(
+    rows.filter((row) => row.games.includes(game))
+  ).map(([method]) => method);
+  assert.deepEqual(methodsFor("black-2"), ["walk", "surf"]);
+  assert.deepEqual(methodsFor("white-2"), ["surf", "walk"]);
 });

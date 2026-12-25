@@ -27,7 +27,7 @@ Locations are sorted by approximate game progression by default, with alphabetic
 
 Each row groups encounter slots for the same Pokémon, area, method, game, and conditions. The rate is the sum of those slots, and the level column shows the available levels or ranges. Rows are combined across games only when their grouped levels and rates match; rates are never added across games, areas, methods, or conditions. Some game data may be missing or incomplete upstream.
 
-Encounter methods are shown separately, with walking encounters first. Super Rod fishing can have much higher levels than Pokémon encountered on foot in the same location.
+Encounter methods are shown separately, ordered by average level for the selected game filter. Each displayed row counts equally; its average is calculated across its available levels without weighting by encounter rate. Ties use the original method order. Super Rod fishing can have much higher levels than Pokémon encountered on foot in the same location.
 
 When changing app-shell files, increment `SHELL_CACHE` in `service-worker.js` so existing installations receive the update.
 

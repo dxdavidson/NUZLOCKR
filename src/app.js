@@ -1,4 +1,4 @@
-import { collectEncounters, formatLevels, methodLabel, titleCase } from "./encounters.js";
+import { collectEncounters, formatLevels, groupEncountersByAverageLevel, methodLabel, titleCase } from "./encounters.js";
 import { sortLocations } from "./locations.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -40,12 +40,8 @@ function renderEncounters() {
     $("#encounters").innerHTML = '<div class="empty-state">No encounters found for this selection. Try another game or location.</div>';
     return;
   }
-  const groups = new Map();
-  for (const row of rows) {
-    if (!groups.has(row.method)) groups.set(row.method, []);
-    groups.get(row.method).push(row);
-  }
-  $("#encounters").innerHTML = [...groups].map(([method, encounters]) => `
+  const groups = groupEncountersByAverageLevel(rows);
+  $("#encounters").innerHTML = groups.map(([method, encounters]) => `
     <div class="method-heading"><span class="method-symbol">✦</span><strong>${escapeHtml(methodLabel(method))}</strong><span>${encounters.length} ENCOUNTER${encounters.length === 1 ? "" : "S"}</span></div>
     <div class="table-scroll"><table>
       <thead><tr><th>POKÉMON</th><th>GAMES</th><th>AREA / CONDITIONS</th><th>LEVEL</th><th>RATE</th></tr></thead>
