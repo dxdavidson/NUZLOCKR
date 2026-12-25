@@ -1,5 +1,6 @@
 # NUZLOCKR
 
+Gregor 
 A small, installable wild encounter guide for Pokémon Black 2 and White 2. Choose a Unova location, browse encounters by method and area, and filter by game. Data comes from [PokéAPI](https://pokeapi.co/); Pokémon sprites are provided by its sprite repository.
 
 ## Run locally
