@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8f2">
+  <meta name="description" content="Explore wild Pokémon encounters in Black 2 and White 2.">
+  <title>NUZLOCKR</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="./" aria-label="NUZLOCKR home">
+        <span class="brand-mark" aria-hidden="true"><span>✦</span></span>
+        <span><strong>NUZLOCKR</strong><small>UNOVA FIELD GUIDE</small></span>
+      </a>
+      <div class="sidebar-heading">
+        <span>EXPLORE LOCATIONS</span>
+        <span id="location-count" class="count">—</span>
+      </div>
+      <label class="search">
+        <span aria-hidden="true">⌕</span>
+        <input id="location-search" type="search" placeholder="Search locations..." autocomplete="off" aria-label="Search locations">
+        <kbd>/</kbd>
+      </label>
+      <div class="sort-control">
+        <label for="location-sort">SORT BY</label>
+        <select id="location-sort">
+          <option value="game">Game order</option>
+          <option value="alphabetical">Alphabetical</option>
+        </select>
+      </div>
+      <nav id="locations" class="locations" aria-label="Locations">
+        <p class="nav-message">Loading locations…</p>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="online-dot"></span>
+        <span>Made for curious trainers<br><small>BLACK 2 & WHITE 2 EDITION</small></span>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div class="breadcrumb"><span>UNOVA REGION</span><span class="slash">/</span><span>FIELD GUIDE</span></div>
+        <span class="edition"><span class="edition-dot"></span> GENERATION V</span>
+      </header>
+      <section class="content">
+        <div class="section-top">
+          <div>
+            <div class="kicker"><span class="kicker-line"></span> LOCATION DETAILS</div>
+            <h1 id="location-title">Choose a location</h1>
+            <p id="location-description" class="section-subtitle">Select a place to see what you can find.</p>
+          </div>
+          <div class="game-filter" aria-label="Filter by game">
+            <button type="button" class="filter active" data-game="all" aria-pressed="true">Both games</button>
+            <button type="button" class="filter" data-game="black-2" aria-pressed="false">Black 2</button>
+            <button type="button" class="filter" data-game="white-2" aria-pressed="false">White 2</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-heading">
+            <div><span class="table-icon">✳</span><span><strong>Wild encounters</strong><small>Pokémon found in this location</small></span></div>
+            <span id="encounter-count" class="result-count"></span>
+          </div>
+          <div id="encounters" aria-live="polite" aria-busy="false">
+            <div class="empty-state">Choose a location to get started.</div>
+          </div>
+        </div>
+        <div class="data-note"><span>ⓘ</span><p>Encounter rates and availability are provided by <a href="https://pokeapi.co/" target="_blank" rel="noopener noreferrer">PokéAPI ↗</a>. Rates shown are for each encounter condition; game data may be incomplete.</p></div>
+        <footer><span>NUZLOCKR <span class="footer-star">✳</span> A LITTLE GUIDE FOR BIG ADVENTURES</span><span>MADE FOR EXPLORING</span></footer>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
