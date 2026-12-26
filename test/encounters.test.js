@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { areaLabel, collectEncounters, formatLevels, groupEncountersByAverageLevel, methodLabel } from "../src/encounters.js";
+import { areaLabel, collectEncounters, formatLevels, groupEncountersByAverageLevel, groupSpeciesEncounters, methodLabel } from "../src/encounters.js";
+import { applyCaptures } from "../src/runs.js";
 
 const detail = (chance, method = "walk", conditions = []) => ({
   chance, method: { name: method }, min_level: 2, max_level: 4,
@@ -9,6 +10,65 @@ const detail = (chance, method = "walk", conditions = []) => ({
 const version = (name, details) => ({ version: { name }, encounter_details: details });
 const area = (versions, name = "unova-route-1-area") => ({
   name, pokemon_encounters: [{ pokemon: { name: "patrat", url: "https://pokeapi.co/api/v2/pokemon/504/" }, version_details: versions }]
+});
+
+test("groups forms of the same species across games while preserving game-specific details", () => {
+  const rows = [
+    { pokemon: "basculin-red-striped", pokemonUrl: "https://pokeapi.co/api/v2/pokemon/550/", area: "Main area", areaId: "main", method: "surf", conditions: [], levels: [[5, 10]], chance: 30, games: ["black-2"] },
+    { pokemon: "basculin-blue-striped", pokemonUrl: "https://pokeapi.co/api/v2/pokemon/10016/", area: "Main area", areaId: "main", method: "surf", conditions: [], levels: [[8, 15]], chance: 50, games: ["white-2"] }
+  ];
+  const species = new Map([[550, { id: "550", name: "basculin" }], [10016, { id: "550", name: "basculin" }]]);
+  const [group] = groupSpeciesEncounters(rows, species);
+  assert.equal(group.pokemon, "basculin");
+  assert.deepEqual(group.games, ["black-2", "white-2"]);
+  assert.deepEqual(group.details, [
+    { game: "black-2", levels: [[5, 10]], rateLabel: "30%" },
+    { game: "white-2", levels: [[8, 15]], rateLabel: "50%" }
+  ]);
+  assert.deepEqual(group.variants.map(({ id, games }) => [id, games]), [[550, ["black-2"]], [10016, ["white-2"]]]);
+  assert.equal(groupSpeciesEncounters(rows.filter((row) => row.games.includes("white-2")), species)[0].variants[0].id, 10016);
+});
+
+test("recombines the same Pokémon after run calculations split the games", () => {
+  const rows = collectEncounters([area([
+    version("black-2", [detail(40)]),
+    version("white-2", [detail(40)])
+  ])], "unova-route-1");
+  const adjusted = applyCaptures(rows, [], "unova-route-19", new Map([[504, 10]]));
+  assert.equal(adjusted.length, 2);
+  const grouped = groupSpeciesEncounters(adjusted, new Map([[504, { id: "504", name: "patrat" }]]));
+  assert.equal(grouped.length, 1);
+  assert.deepEqual(grouped[0].games, ["black-2", "white-2"]);
+  assert.equal(grouped[0].variants.length, 1);
+  assert.deepEqual(grouped[0].details.map((detail) => detail.rateLabel), ["100% (estimate)", "100% (estimate)"]);
+});
+
+test("combines same-game form rates without rounding early or merging different species and conditions", () => {
+  const row = (id, name, conditions = []) => ({
+    pokemon: name, pokemonUrl: `https://pokeapi.co/api/v2/pokemon/${id}/`, area: "Main area",
+    areaId: "main", method: "walk", conditions, levels: [[2, 4]], chance: 1, games: ["black-2"]
+  });
+  const rows = [row(1, "form-a"), row(2, "form-b"), row(3, "form-c")];
+  const species = new Map([[1, { id: "1", name: "species" }], [2, { id: "1", name: "species" }], [3, { id: "1", name: "species" }]]);
+  const families = new Map([[1, 10], [2, 10], [3, 10]]);
+  const adjusted = applyCaptures(rows, [], "unova-route-19", families);
+  assert.equal(groupSpeciesEncounters(adjusted, species)[0].details[0].rateLabel, "100% (estimate)");
+  const separate = groupSpeciesEncounters([...rows, row(1, "form-a", ["winter"]), row(4, "evolution")],
+    new Map([...species, [4, { id: "4", name: "evolution" }]]));
+  assert.equal(separate.length, 3);
+});
+
+test("groups caught forms into one unavailable row without losing the capture", () => {
+  const rows = [
+    { pokemon: "red", pokemonUrl: "https://pokeapi.co/api/v2/pokemon/1/", area: "Main area", areaId: "main", method: "surf", conditions: [], levels: [[5, 15]], chance: 100, games: ["black-2"] },
+    { pokemon: "blue", pokemonUrl: "https://pokeapi.co/api/v2/pokemon/2/", area: "Main area", areaId: "main", method: "surf", conditions: [], levels: [[5, 15]], chance: 100, games: ["white-2"] }
+  ];
+  const capture = { id: "9", pokemon_id: 1, evolution_chain_id: 10, location_name: "unova-route-19" };
+  const adjusted = applyCaptures(rows, [capture], "unova-route-19", new Map([[1, 10], [2, 10]]));
+  const grouped = groupSpeciesEncounters(adjusted, new Map([[1, { id: "1", name: "fish" }], [2, { id: "1", name: "fish" }]]));
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].capture.id, "9");
+  assert.ok(grouped[0].details.every((detail) => detail.rateLabel === "No available encounters"));
 });
 
 test("combines matching game encounters but preserves different rates and conditions", () => {

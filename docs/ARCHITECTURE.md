@@ -85,7 +85,7 @@ flowchart LR
 4. For the selected location, `app.js` concurrently fetches each indexed `location-area` URL.
 5. [src/encounters.js](../src/encounters.js) retains only `black-2` and `white-2` encounter details, merges matching slots, and prepares rows for rendering.
 6. [src/locations.js](../src/locations.js) applies the curated game progression or alphabetical order.
-7. The service worker precaches the app shell and applies network-first caching for location-area and sprite requests, with cache fallback offline.
+7. The service worker precaches the app shell and caches location-area responses, Pokémon metadata, and sprites, with cache fallback offline.
 
 Player runs and captures use the server API and PostgreSQL. There is no authentication; names do not establish ownership.
 
@@ -116,15 +116,16 @@ Normalization in [src/encounters.js](../src/encounters.js) produces encounter ro
 - `chance`
 - `games`
 
-Matching slots are merged when Pokémon, area, method, conditions, level ranges, and rate match. Repeated encounter slots have their chances summed separately per game. Matching rows can then be combined across games only when their grouped levels and rates match. Data upstream of PokéAPI can be incomplete.
+Encounter slots are summed separately per game. For display, rows are grouped by species, area, method, and conditions; game-specific levels and rates remain distinct when they differ. Forms remain selectable for capture. Data upstream of PokéAPI can be incomplete.
 
 ### Storage
 
 - Persistent repository data: [locations.json](../locations.json).
 - Browser memory: location list, selected location, game filter, encounter rows, request sequence, and an in-memory location-area cache in [src/app.js](../src/app.js).
+- Browser localStorage: the last successfully opened player name, used to prefill the player form.
 - Browser Cache Storage:
-  - `unova-shell-v11` for the app shell.
-  - `unova-data-v1` for location-area API responses and sprites.
+  - `unova-shell-v12` for the app shell.
+  - `unova-data-v1` for location-area responses, Pokémon metadata, and sprites.
 - PostgreSQL stores players, runs, the Pokémon family catalog, and captures. The service worker does not cache application API responses. See [database-schema.md](database-schema.md).
 
 ## External services/APIs
@@ -191,5 +192,5 @@ When changing app-shell files, [README.md](../README.md) and [service-worker.js]
 - **Direct PokéAPI fetches:** Encounter details remain current and only load for selected locations. Trade-off: encounter selection requires network access and can fail if PokéAPI is unavailable.
 - **Per-game aggregation before cross-game merging:** [src/encounters.js](../src/encounters.js) prevents encounter chances from being accidentally summed across games or encounter conditions. Trade-off: the normalized row model is more complex but preserves upstream distinctions.
 - **Method grouping and average-level sorting:** The UI groups encounter methods and sorts them by the average of all available level values in displayed rows, equal weighting rows rather than rates. Trade-off: this is a navigation aid rather than a probability-weighted ranking.
-- **Service worker caching:** The app shell is cached for install/offline use, and location-area/sprite data is cached separately. Trade-off: cache names must be updated for app-shell deployments, and stale API data can remain until the cache is changed or browser storage is cleared.
+- **Service worker caching:** The app shell is cached for install/offline use, and location-area data, Pokémon metadata, and sprites are cached separately. Trade-off: cache names must be updated for app-shell deployments, and stale API data can remain until the cache is changed or browser storage is cleared.
 - **Explicit HTTP public-file allowlist:** [scripts/serve.js](../scripts/serve.js) limits access to known files and rejects unsupported methods. Trade-off: new public assets must be added to the allowlist, as documented in [README.md](../README.md).

@@ -74,6 +74,58 @@ export function collectEncounters(areas, locationName) {
   );
 }
 
+export function groupSpeciesEncounters(rows, speciesByPokemon) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const id = Number(row.pokemonUrl.match(/\/(\d+)\/?$/)?.[1]);
+    const species = speciesByPokemon.get(id);
+    if (!species) throw new Error(`Missing species for Pokémon ${id}.`);
+    const key = JSON.stringify([species.id, row.areaId, row.method, row.conditions]);
+    if (!grouped.has(key)) grouped.set(key, {
+      pokemon: species.name, pokemonUrl: row.pokemonUrl, speciesId: species.id,
+      area: row.area, areaId: row.areaId, method: row.method, conditions: row.conditions,
+      capture: row.capture, unknown: row.unknown, eligible: row.eligible,
+      games: [], variants: [], byGame: new Map()
+    });
+    const group = grouped.get(key);
+    if (group.capture?.id !== row.capture?.id || group.unknown !== row.unknown || group.eligible !== row.eligible) {
+      throw new Error("Inconsistent capture state for Pokémon forms.");
+    }
+    let variant = group.variants.find((item) => item.id === id);
+    if (!variant) {
+      variant = { id, name: row.pokemon, games: [] };
+      group.variants.push(variant);
+    }
+    for (const game of row.games) {
+      if (!variant.games.includes(game)) variant.games.push(game);
+      if (!group.byGame.has(game)) group.byGame.set(game, { game, levels: [], rates: [] });
+      const detail = group.byGame.get(game);
+      detail.levels.push(...row.levels.map((range) => [...range]));
+      detail.rates.push(row.rateLabel === undefined
+        ? { value: row.chance, estimate: false }
+        : { value: row.rateValue, estimate: row.rateEstimate, label: row.rateLabel });
+    }
+  }
+  return [...grouped.values()].map(({ byGame, ...group }) => {
+    const details = GAMES.filter((game) => byGame.has(game)).map((game) => {
+      const detail = byGame.get(game);
+      const numeric = detail.rates.every((rate) => typeof rate.value === "number");
+      const labels = new Set(detail.rates.map((rate) => rate.label));
+      if (!numeric && (detail.rates.some((rate) => typeof rate.value === "number") || labels.size !== 1)) {
+        throw new Error("Inconsistent encounter availability for Pokémon forms.");
+      }
+      const rateLabel = numeric
+        ? `${Number(detail.rates.reduce((sum, rate) => sum + rate.value, 0).toFixed(1))}%${detail.rates.some((rate) => rate.estimate) ? " (estimate)" : ""}`
+        : detail.rates[0].label;
+      return { game, levels: mergeLevels(detail.levels), rateLabel };
+    });
+    return {
+      ...group, games: details.map((detail) => detail.game), details,
+      levels: mergeLevels(details.flatMap((detail) => detail.levels.map((range) => [...range])))
+    };
+  });
+}
+
 export function groupEncountersByAverageLevel(rows) {
   const groups = new Map();
   for (const row of rows) {

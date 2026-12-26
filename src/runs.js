@@ -25,9 +25,11 @@ export function applyCaptures(rows, captures, location, families) {
     const eligibleTotal = group.reduce((sum, row) => sum + (row.eligible ? row.chance : 0), 0);
     const unknown = group.some((row) => row.unknown);
     for (const row of group) {
+      row.rateValue = !here && !unknown && eligibleTotal && row.eligible ? row.chance * 100 / eligibleTotal : null;
+      row.rateEstimate = total !== 100;
       row.rateLabel = here ? "No available encounters" : unknown ? "Game order unknown" :
         !eligibleTotal ? "No available encounters" : !row.eligible ? "Unavailable" :
-          `${Number((row.chance * 100 / eligibleTotal).toFixed(1))}%${total !== 100 ? " (estimate)" : ""}`;
+          `${Number(row.rateValue.toFixed(1))}%${row.rateEstimate ? " (estimate)" : ""}`;
     }
   }
   return expanded.filter((row) => !row.hidden);

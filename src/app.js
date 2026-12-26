@@ -1,4 +1,4 @@
-import { collectEncounters, formatLevels, groupEncountersByAverageLevel, methodLabel, titleCase } from "./encounters.js";
+import { collectEncounters, formatLevels, groupEncountersByAverageLevel, groupSpeciesEncounters, methodLabel, titleCase } from "./encounters.js";
 import { sortLocations } from "./locations.js";
 import { applyCaptures } from "./runs.js";
 
@@ -6,16 +6,45 @@ const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]
 );
-const state = { locations: [], selected: null, game: "all", rows: [], request: 0, player: null, run: "", captures: [], families: new Map(), viewRequest: 0, runRequest: 0, busy: false, box: 1, storageSelected: null, dragging: false };
+const state = { locations: [], selected: null, game: "all", rows: [], request: 0, player: null, run: "", captures: [], families: new Map(), species: new Map(), speciesWarning: false, viewRequest: 0, runRequest: 0, busy: false, box: 1, storageSelected: null, dragging: false };
 const areaCache = new Map();
 const familyCache = new Map();
+const pokemonCache = new Map();
 const pokemonNames = new Map();
 const pendingNames = new Set();
+const lastPlayerKey = "nuzlockr-last-player";
+
+try {
+  const lastPlayer = localStorage.getItem(lastPlayerKey);
+  if (lastPlayer !== null) $("#player-name").value = lastPlayer;
+} catch (error) {
+  console.warn("Could not load the last player name:", error);
+  $("#run-message").textContent = "Could not load the last player name on this device.";
+}
 
 async function getJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
   return response.json();
+}
+
+function pokemonFor(id) {
+  if (!pokemonCache.has(id)) pokemonCache.set(id,
+    getJson(`https://pokeapi.co/api/v2/pokemon/${id}/`).catch((error) => {
+      pokemonCache.delete(id);
+      throw error;
+    })
+  );
+  return pokemonCache.get(id);
+}
+
+async function speciesFor(id) {
+  const pokemon = await pokemonFor(id);
+  const speciesId = pokemon.species?.url?.match(/\/(\d+)\/?$/)?.[1];
+  if (!speciesId || typeof pokemon.species.name !== "string" || !pokemon.species.name) {
+    throw new Error(`Invalid species for Pokémon ${id}.`);
+  }
+  return { id: speciesId, name: pokemon.species.name };
 }
 
 async function api(url, method = "GET", data) {
@@ -33,7 +62,7 @@ function loadPokemonNames(captures) {
   for (const { pokemon_id: id } of captures) {
     if (pokemonNames.has(id) || pendingNames.has(id)) continue;
     pendingNames.add(id);
-    getJson(`https://pokeapi.co/api/v2/pokemon/${id}/`).then((pokemon) => {
+    pokemonFor(id).then((pokemon) => {
       if (typeof pokemon.name !== "string" || !pokemon.name) throw new Error("Missing Pokémon name.");
       pokemonNames.set(id, titleCase(pokemon.name));
     }).catch((error) => {
@@ -138,7 +167,7 @@ function activateStorageSlot(slot) {
 
 async function familyFor(id) {
   if (!familyCache.has(id)) familyCache.set(id, (async () => {
-    const pokemon = await getJson(`https://pokeapi.co/api/v2/pokemon/${id}/`);
+    const pokemon = await pokemonFor(id);
     const speciesId = pokemon.species.url.match(/\/(\d+)\/?$/)?.[1];
     if (!speciesId) throw new Error("Invalid Pokémon species.");
     const species = await getJson(`https://pokeapi.co/api/v2/pokemon-species/${speciesId}/`);
@@ -152,28 +181,47 @@ async function familyFor(id) {
 async function refreshEncounterView() {
   const request = ++state.viewRequest;
   renderStorage();
-  if (!state.run || !state.rows.length) {
+  if (!state.rows.length) {
     renderEncounters();
     return;
   }
-  $("#encounters").innerHTML = '<div class="empty-state"><span class="loader"></span> Checking Pokémon families…</div>';
+  $("#encounters").innerHTML = '<div class="empty-state"><span class="loader"></span> Checking Pokémon species…</div>';
   try {
     const ids = [...new Set([
       ...state.rows.map((row) => Number(row.pokemonUrl.match(/\/(\d+)\/?$/)?.[1])),
-      ...state.captures.map((capture) => capture.pokemon_id)
+      ...(state.run ? state.captures.map((capture) => capture.pokemon_id) : [])
     ])];
     if (ids.some((id) => !id)) throw new Error("Invalid Pokémon reference.");
-    const families = await Promise.all(ids.map(familyFor));
+    const resolved = await Promise.allSettled(ids.map(speciesFor));
     if (request !== state.viewRequest) return;
-    state.families = new Map(ids.map((id, index) => [id, families[index]]));
-    if (state.captures.some((capture) => state.families.get(capture.pokemon_id) !== capture.evolution_chain_id)) {
-      throw new Error("A recorded Pokémon family has changed. Database reconciliation is required.");
+    const species = new Map();
+    let incomplete = false;
+    for (const [index, result] of resolved.entries()) {
+      const id = ids[index];
+      if (result.status === "fulfilled") species.set(id, result.value);
+      else {
+        if (state.run) throw result.reason;
+        console.warn(`Could not load species for Pokémon ${id}:`, result.reason);
+        const row = state.rows.find((item) => Number(item.pokemonUrl.match(/\/(\d+)\/?$/)?.[1]) === id);
+        species.set(id, { id: `pokemon:${id}`, name: row.pokemon });
+        incomplete = true;
+      }
     }
+    if (state.run) {
+      const families = await Promise.all(ids.map(familyFor));
+      if (request !== state.viewRequest) return;
+      state.families = new Map(ids.map((id, index) => [id, families[index]]));
+      if (state.captures.some((capture) => state.families.get(capture.pokemon_id) !== capture.evolution_chain_id)) {
+        throw new Error("A recorded Pokémon family has changed. Database reconciliation is required.");
+      }
+    }
+    state.species = species;
+    state.speciesWarning = incomplete;
     renderEncounters();
   } catch (error) {
     if (request !== state.viewRequest) return;
-    console.error("Could not check Pokémon families:", error);
-    $("#encounters").innerHTML = `<div class="empty-state">Couldn’t check Pokémon families: ${escapeHtml(error.message)} Captures and adjusted rates are unavailable. <button class="retry" type="button">Try again</button>.</div>`;
+    console.error("Could not check Pokémon species or families:", error);
+    $("#encounters").innerHTML = `<div class="empty-state">Couldn’t check Pokémon species or families: ${escapeHtml(error.message)} Captures and adjusted rates are unavailable. <button class="retry" type="button">Try again</button>.</div>`;
   }
 }
 
@@ -195,10 +243,11 @@ function renderLocations() {
 function renderEncounters() {
   let rows = state.rows.filter((row) => state.game === "all" || row.games.includes(state.game));
   if (state.run && state.selected && rows.length) rows = applyCaptures(rows, state.captures, state.selected.name, state.families);
-  const uniquePokemon = new Set(rows.map((row) => row.pokemon)).size;
+  if (rows.length) rows = groupSpeciesEncounters(rows, state.species);
+  const uniquePokemon = new Set(rows.map((row) => row.speciesId)).size;
   $("#encounter-count").textContent = `${uniquePokemon} Pokémon`;
   $("#location-description").textContent = rows.length
-    ? `${uniquePokemon} Pokémon discovered across ${new Set(rows.map((row) => row.areaId)).size} area${new Set(rows.map((row) => row.areaId)).size === 1 ? "" : "s"}.`
+    ? `${uniquePokemon} Pokémon discovered across ${new Set(rows.map((row) => row.areaId)).size} area${new Set(rows.map((row) => row.areaId)).size === 1 ? "" : "s"}.${state.speciesWarning ? " Some forms could not be grouped; check your connection and select the location again." : ""}`
     : state.run ? "No available encounters for this run and game." : "No recorded wild encounters for this game.";
   if (!rows.length) {
     $("#encounters").innerHTML = state.run
@@ -212,19 +261,26 @@ function renderEncounters() {
     <div class="table-scroll"><table>
       <thead><tr><th>POKÉMON</th><th>GAMES</th><th>AREA / CONDITIONS</th><th>LEVEL</th><th>RATE</th>${state.run ? "<th>CAPTURE</th>" : ""}</tr></thead>
       <tbody>${encounters.map((row) => {
-        const id = row.pokemonUrl.match(/\/(\d+)\/?$/)?.[1];
+        const id = row.variants[0].id;
         const sprite = id ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png` : "";
-        const level = formatLevels(row.levels);
+        const perGame = (format) => {
+          const values = row.details.map((detail) => format(detail));
+          if (values.every((value) => value === values[0])) return escapeHtml(values[0]);
+          return row.details.map((detail, index) => `${detail.game === "black-2" ? "B2" : "W2"}: ${escapeHtml(values[index])}`).join("<br>");
+        };
+        const capturedSpecies = row.capture && state.species.get(row.capture.pokemon_id)?.id === row.speciesId;
+        const options = row.variants.length > 1 ? `<select class="capture-form" data-capture-form aria-label="Choose ${escapeHtml(titleCase(row.pokemon))} form" ${state.busy ? "disabled" : ""}>
+          <option value="">Choose form</option>${row.variants.map((variant) => `<option value="${variant.id}">${escapeHtml(titleCase(variant.name))} (${variant.games.map((game) => game === "black-2" ? "B2" : "W2").join(", ")})</option>`).join("")}</select>` : "";
         return `<tr>
           <td><div class="pokemon-cell"><span class="sprite">${sprite ? `<img src="${sprite}" alt="" loading="lazy">` : ""}</span><strong>${escapeHtml(titleCase(row.pokemon))}</strong></div></td>
           <td><div class="games"><span class="game-badge black ${row.games.includes("black-2") ? "" : "unavailable"}" aria-label="Black 2: ${row.games.includes("black-2") ? "available" : "not available"}" title="Black 2: ${row.games.includes("black-2") ? "available" : "not available"}">B2</span><span class="game-badge white ${row.games.includes("white-2") ? "" : "unavailable"}" aria-label="White 2: ${row.games.includes("white-2") ? "available" : "not available"}" title="White 2: ${row.games.includes("white-2") ? "available" : "not available"}">W2</span></div></td>
           <td><span class="area-name">${escapeHtml(row.area)}</span>${row.conditions.length ? `<small class="conditions">${escapeHtml(row.conditions.map(titleCase).join(" · "))}</small>` : ""}</td>
-          <td><span class="level">Lv. ${escapeHtml(level)}</span></td>
-          <td><span class="rate">${escapeHtml(state.run ? row.rateLabel : `${row.chance}%`)}</span></td>
-          ${state.run ? `<td>${row.capture && row.capture.location_name === state.selected.name && Number(id) === row.capture.pokemon_id
+          <td><span class="level">${perGame((detail) => `Lv. ${formatLevels(detail.levels)}`)}</span></td>
+          <td><span class="rate">${perGame((detail) => detail.rateLabel)}</span></td>
+          ${state.run ? `<td>${row.capture && row.capture.location_name === state.selected.name && capturedSpecies
             ? `<button type="button" class="capture-action" data-remove="${escapeHtml(row.capture.id)}" ${state.busy ? "disabled" : ""}>Remove capture</button>`
             : row.capture ? `Already caught${row.unknown ? " (game order unknown)" : ""}` : row.eligible
-              ? `<button type="button" class="capture-action" data-capture="${escapeHtml(id)}" ${state.busy ? "disabled" : ""}>Record capture</button>`
+              ? `${options}<button type="button" class="capture-action" data-capture="${row.variants.length === 1 ? id : ""}" ${state.busy ? "disabled" : ""}>Record capture</button>`
               : "Location already caught"}</td>` : ""}
         </tr>`;
       }).join("")}</tbody>
@@ -278,6 +334,12 @@ $("#encounters").addEventListener("click", (event) => {
   const remove = event.target.closest("[data-remove]");
   if (!capture && !remove) return;
   if (state.busy || !state.run) return;
+  const pokemonId = capture && Number(capture.closest("td").querySelector("[data-capture-form]")?.value || capture.dataset.capture);
+  if (capture && !pokemonId) {
+    $("#run-message").textContent = "Choose a Pokémon form first.";
+    capture.closest("td").querySelector("[data-capture-form]")?.focus();
+    return;
+  }
   const run = state.run;
   const location = state.selected.name;
   state.busy = true;
@@ -285,7 +347,7 @@ $("#encounters").addEventListener("click", (event) => {
   renderStorage();
   (async () => {
     try {
-      if (capture) await api(`/api/runs/${run}/captures`, "POST", { location, pokemonId: Number(capture.dataset.capture) });
+      if (capture) await api(`/api/runs/${run}/captures`, "POST", { location, pokemonId });
       else await api(`/api/runs/${run}/captures/${remove.dataset.remove}`, "DELETE");
       $("#run-message").textContent = capture ? "Capture recorded." : "Capture removed.";
     } catch (error) {
@@ -325,6 +387,12 @@ $("#player-form").addEventListener("submit", async (event) => {
     $("#run-form").hidden = false;
     $("#run-select-label").hidden = false;
     $("#run-message").textContent = `Player: ${player.name}. Choose or create a run.`;
+    try {
+      localStorage.setItem(lastPlayerKey, player.name);
+    } catch (error) {
+      console.warn("Could not remember the player name:", error);
+      $("#run-message").textContent += " Could not remember this name on this device.";
+    }
     state.busy = false;
     await refreshEncounterView();
   } catch (error) {

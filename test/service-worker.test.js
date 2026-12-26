@@ -62,3 +62,21 @@ test("does not serve database API requests from the offline cache", () => {
   });
   assert.equal(intercepted, false);
 });
+
+test("uses cached Pokémon species metadata when offline", async () => {
+  const handlers = {};
+  const self = {
+    location: { origin: "https://example.test" },
+    registration: { scope: "https://example.test/" },
+    addEventListener: (name, handler) => { handlers[name] = handler; }
+  };
+  const cached = { ok: true, source: "cache" };
+  const caches = { open: async () => ({ match: async () => cached }) };
+  runInNewContext(source, { self, URL, caches, fetch: async () => { throw new Error("offline"); } });
+  let response;
+  handlers.fetch({
+    request: { method: "GET", url: "https://pokeapi.co/api/v2/pokemon/550/" },
+    respondWith(value) { response = value; }
+  });
+  assert.equal(await response, cached);
+});

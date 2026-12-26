@@ -62,11 +62,11 @@
           <label id="run-select-label" hidden>Run <select id="run-select"><option value="">Choose a run</option></select></label>
           <p id="run-message" role="status">Open a player to record captures. Names are not private.</p>
         </section>
-        <section id="storage" class="storage-card" aria-label="Team and Pokémon boxes" hidden>
-          <div class="storage-heading">
+        <details id="storage" class="storage-card" aria-label="Team and Pokémon boxes" hidden open>
+          <summary class="storage-heading">
             <div><h2>Team &amp; boxes</h2><p>Select a Pokémon, then a slot to move or swap it.</p></div>
-            <button type="button" id="storage-cancel" class="storage-button" hidden>Cancel selection</button>
-          </div>
+          </summary>
+          <button type="button" id="storage-cancel" class="storage-button" hidden>Cancel selection</button>
           <div id="storage-message" class="storage-message" role="status"></div>
           <div class="storage-layout">
             <div class="box-panel">
@@ -91,7 +91,7 @@
             <p>Fainted Pokémon remain caught. Restore them to the first free box slot if needed.</p>
             <div id="graveyard-slots" class="graveyard-slots"></div>
           </div>
-        </section>
+        </details>
         <div class="section-top">
           <div>
             <div class="kicker"><span class="kicker-line"></span> LOCATION DETAILS</div>
