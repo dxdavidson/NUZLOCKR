@@ -21,7 +21,7 @@ function getResponse(port, path, method = "GET") {
 test("serves only public app files on the configured port", async () => {
   const server = spawn(process.execPath, ["scripts/serve.js"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    env: { ...process.env, PORT: "0" },
+    env: { ...process.env, PORT: "0", DATABASE_URL: "" },
     stdio: ["ignore", "pipe", "pipe"]
   });
   try {
@@ -36,7 +36,7 @@ test("serves only public app files on the configured port", async () => {
 
     for (const path of [
       "/", "/index.html", "/styles.css", "/locations.json", "/manifest.webmanifest",
-      "/service-worker.js", "/src/app.js", "/src/encounters.js", "/src/locations.js",
+      "/service-worker.js", "/src/app.js", "/src/encounters.js", "/src/locations.js", "/src/runs.js",
       "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"
     ]) {
       assert.equal((await getResponse(port, path)).status, 200, path);
@@ -53,6 +53,9 @@ test("serves only public app files on the configured port", async () => {
     const post = await getResponse(port, "/", "POST");
     assert.equal(post.status, 405);
     assert.equal(post.headers.allow, "GET, HEAD");
+    const api = await getResponse(port, "/api/runs/1/captures");
+    assert.equal(api.status, 503);
+    assert.equal(api.headers["cache-control"], "no-store");
   } finally {
     if (server.exitCode === null && server.signalCode === null) {
       const exited = once(server, "exit");

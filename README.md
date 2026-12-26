@@ -5,15 +5,24 @@ A small, installable wild encounter guide for Pokémon Black 2 and White 2. Choo
 
 ## Run locally
 
-Requires Node.js 20 or newer. No packages need to be installed.
+Requires Node.js 20 or newer. Install dependencies before starting:
 
 ```sh
+npm install
 npm start
 ```
 
 Open http://localhost:4173. Use your browser's install option to add the app to your device. A service worker requires localhost or HTTPS.
 
 The server listens on all network interfaces and uses the `PORT` environment variable when provided, including on Railway. Only explicitly listed app files are served; add new public assets to the allowlist in `scripts/serve.js`.
+
+## Player runs and captures
+
+Apply the initial PostgreSQL migration once to an empty database, as described in [database-schema.md](docs/database-schema.md). Set the server's `DATABASE_URL` to the PostgreSQL connection string before starting. On Railway, reference the PostgreSQL service's `DATABASE_URL` from the app service; never put the connection string in browser code or commit it. The encounter guide still works without this variable, but recording runs requires the database and an internet connection.
+
+Open or create a player by entering a name, create or select a run, and record or remove captures from encounter rows. Names are case-insensitive and **not authenticated**: anyone who knows a name can access and modify its runs. Do not use this for private data. Captures apply across both games; a location and an evolution family can each be captured only once per run.
+
+Caught families are hidden on later ranked locations and marked unavailable on earlier ones. Unranked locations show an unknown-order warning instead of assuming their position. Eligible rates are normalized separately per game, area, method, and conditions; incomplete upstream totals are marked as estimates. Family lookups and capture validation require PokéAPI; failures are reported rather than recording unverified data. Captures are not available offline or queued for later.
 
 The location index and app shell are cached for offline use after the first visit. Encounter data and sprites for locations you have already viewed are cached as they load; unvisited locations require a connection. Fonts may fall back to system fonts offline.
 

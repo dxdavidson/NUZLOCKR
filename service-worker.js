@@ -1,7 +1,7 @@
-const SHELL_CACHE = "unova-shell-v9";
+const SHELL_CACHE = "unova-shell-v10";
 const DATA_CACHE = "unova-data-v1";
 const SHELL = [
-  "./", "./index.html", "./styles.css", "./src/app.js", "./src/encounters.js", "./src/locations.js",
+  "./", "./index.html", "./styles.css", "./src/app.js", "./src/encounters.js", "./src/locations.js", "./src/runs.js",
   "./locations.json", "./manifest.webmanifest", "./icons/icon.svg",
   "./icons/icon-192.png", "./icons/icon-512.png"
 ];
@@ -26,6 +26,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) return;
   const isApi = url.origin === "https://pokeapi.co" && url.pathname.startsWith("/api/v2/location-area/");
   const isSprite = url.origin === "https://raw.githubusercontent.com" && url.pathname.startsWith("/PokeAPI/sprites/");
   if (isApi || isSprite) {

@@ -17,6 +17,10 @@ const GAME_ORDER = [
 
 const gameOrder = new Map(GAME_ORDER.map((name, index) => [name, index]));
 
+export function locationRank(name) {
+  return gameOrder.get(name);
+}
+
 export function sortLocations(locations, order) {
   return [...locations].sort((a, b) => {
     if (order === "game") {

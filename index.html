@@ -48,6 +48,20 @@
         <span class="edition"><span class="edition-dot"></span> GENERATION V</span>
       </header>
       <section class="content">
+        <section class="run-controls" aria-label="Player and run">
+          <form id="player-form">
+            <label for="player-name">Player name</label>
+            <input id="player-name" maxlength="100" required autocomplete="off">
+            <button type="submit">Open player</button>
+          </form>
+          <form id="run-form" hidden>
+            <label for="run-name">New run name (optional)</label>
+            <input id="run-name" maxlength="100" autocomplete="off">
+            <button type="submit">Create run</button>
+          </form>
+          <label id="run-select-label" hidden>Run <select id="run-select"><option value="">Choose a run</option></select></label>
+          <p id="run-message" role="status">Open a player to record captures. Names are not private.</p>
+        </section>
         <div class="section-top">
           <div>
             <div class="kicker"><span class="kicker-line"></span> LOCATION DETAILS</div>

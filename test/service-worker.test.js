@@ -46,3 +46,19 @@ test("does not activate an update if its app shell could not be cached", async (
   await assert.rejects(worker.installation, /offline/);
   assert.equal(worker.wasSkipped(), false);
 });
+
+test("does not serve database API requests from the offline cache", () => {
+  const handlers = {};
+  const self = {
+    location: { origin: "https://example.test" },
+    registration: { scope: "https://example.test/" },
+    addEventListener: (name, handler) => { handlers[name] = handler; }
+  };
+  runInNewContext(source, { self, URL });
+  let intercepted = false;
+  handlers.fetch({
+    request: { method: "GET", url: "https://example.test/api/runs/1/captures" },
+    respondWith() { intercepted = true; }
+  });
+  assert.equal(intercepted, false);
+});

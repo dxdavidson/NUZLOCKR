@@ -2,8 +2,12 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
+import { handleApi } from "./api.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const pool = process.env.DATABASE_URL ? new pg.Pool({ connectionString: process.env.DATABASE_URL }) : null;
+if (pool) pool.on("error", (error) => console.error("Idle database connection failed:", error));
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -15,16 +19,20 @@ const types = {
 };
 const publicFiles = new Set([
   "/index.html", "/styles.css", "/locations.json", "/manifest.webmanifest", "/service-worker.js",
-  "/src/app.js", "/src/encounters.js", "/src/locations.js",
+  "/src/app.js", "/src/encounters.js", "/src/locations.js", "/src/runs.js",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"
 ]);
 const server = createServer(async (request, response) => {
   try {
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname.startsWith("/api/")) {
+      await handleApi(request, response, pool);
+      return;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { Allow: "GET, HEAD" }).end("Method not allowed");
       return;
     }
-    const url = new URL(request.url, "http://localhost");
     const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
     if (!publicFiles.has(pathname)) {
       response.writeHead(404).end("Not found");
