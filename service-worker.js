@@ -1,4 +1,4 @@
-const SHELL_CACHE = "unova-shell-v10";
+const SHELL_CACHE = "unova-shell-v11";
 const DATA_CACHE = "unova-data-v1";
 const SHELL = [
   "./", "./index.html", "./styles.css", "./src/app.js", "./src/encounters.js", "./src/locations.js", "./src/runs.js",

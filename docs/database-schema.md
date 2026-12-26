@@ -2,7 +2,9 @@
 
 This PostgreSQL schema supports [STORY1](stories/STORY1%20RecordPlayerRoutes.md). The server connects using `DATABASE_URL`; configuring and migrating a database is a deployment responsibility.
 
-The initial migration is [001_initial_schema.sql](../db/migrations/001_initial_schema.sql), and [schema.sql](../db/schema.sql) represents the same initial schema. Apply the migration once to an empty PostgreSQL database using the deployment's migration process. Do not apply both files to the same database. No migration runner is implemented yet.
+For a new database, apply [001_initial_schema.sql](../db/migrations/001_initial_schema.sql), then [002_capture_storage.sql](../db/migrations/002_capture_storage.sql), once each in order. Alternatively, apply the current [schema.sql](../db/schema.sql) once to an empty database; do not also apply the migrations. No migration runner is implemented yet.
+
+For an existing database already using the initial schema, back up the database, then execute only `002_capture_storage.sql` in pgAdmin's Query Tool before deploying the updated app. The migration preserves every capture and assigns it to a box in capture-ID order. Old app versions cannot create captures after the migration, so coordinate the migration and deployment. Do not rerun `001_initial_schema.sql` or `schema.sql` on an existing database.
 
 ## Relationships
 
@@ -54,6 +56,9 @@ The `(pokemon_id, evolution_chain_id)` unique constraint supports the composite 
 | `location_name` | `text` | Indexed location slug from [locations.json](../locations.json), not an individual area |
 | `pokemon_id` | `integer` | Caught PokéAPI Pokémon resource ID |
 | `evolution_chain_id` | `integer` | Family ID matching the catalog entry |
+| `storage_kind` | `text` | `box`, `team`, or `graveyard` |
+| `storage_box` | `integer` | Positive box number, `0` for team, or null in the Graveyard |
+| `storage_slot` | `integer` | Slot 1–30 for a box, 1–6 for the team, or null in the Graveyard |
 | `created_at` | `timestamptz` | Capture record creation time |
 
 - `captures_run_location_key` permits at most one capture per indexed location in a run.
@@ -61,6 +66,8 @@ The `(pokemon_id, evolution_chain_id)` unique constraint supports the composite 
 - `captures_pokemon_chain_fkey` prevents a capture from using a family ID inconsistent with its catalog entry.
 - These constraints are enforced atomically by PostgreSQL, including simultaneous inserts. The API translates the named unique-constraint violations into location or family conflicts. If an insert violates both constraints, the database may report either.
 - Deleting a capture frees its location and family. Deleting a run cascades to its captures.
+- Each capture has exactly one storage location. Storage positions are unique within a run; the position constraint is deferred so two occupied slots can be swapped in a transaction. The Graveyard has no capacity limit.
+- Fainting moves a capture to the Graveyard without deleting it. Restoring places it in the first free box slot. New captures use the same allocation, and run-level database locks serialize storage and capture changes.
 - The database checks the location slug's format, not whether it exists in the index or whether a Pokémon can be encountered there. The API validates both against the index and PokéAPI and resolves the family itself.
 
 ## Application responsibilities and boundaries

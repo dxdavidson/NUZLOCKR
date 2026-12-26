@@ -6,9 +6,11 @@ const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]
 );
-const state = { locations: [], selected: null, game: "all", rows: [], request: 0, player: null, run: "", captures: [], families: new Map(), viewRequest: 0, runRequest: 0, busy: false };
+const state = { locations: [], selected: null, game: "all", rows: [], request: 0, player: null, run: "", captures: [], families: new Map(), viewRequest: 0, runRequest: 0, busy: false, box: 1, storageSelected: null, dragging: false };
 const areaCache = new Map();
 const familyCache = new Map();
+const pokemonNames = new Map();
+const pendingNames = new Set();
 
 async function getJson(url) {
   const response = await fetch(url);
@@ -27,6 +29,113 @@ async function api(url, method = "GET", data) {
   return result;
 }
 
+function loadPokemonNames(captures) {
+  for (const { pokemon_id: id } of captures) {
+    if (pokemonNames.has(id) || pendingNames.has(id)) continue;
+    pendingNames.add(id);
+    getJson(`https://pokeapi.co/api/v2/pokemon/${id}/`).then((pokemon) => {
+      if (typeof pokemon.name !== "string" || !pokemon.name) throw new Error("Missing Pokémon name.");
+      pokemonNames.set(id, titleCase(pokemon.name));
+    }).catch((error) => {
+      console.error(`Could not load Pokémon #${id}:`, error);
+      pokemonNames.set(id, `Name unavailable (#${id})`);
+    }).finally(() => {
+      pendingNames.delete(id);
+      if (!state.dragging) renderStorage();
+    });
+  }
+}
+
+function renderStorage() {
+  const storage = $("#storage");
+  storage.hidden = !state.run;
+  if (!state.run) return;
+  const focused = document.activeElement?.closest("[data-storage-slot]");
+  const focusSelector = focused
+    ? `[data-storage-slot][data-kind="${focused.dataset.kind}"][data-box="${focused.dataset.box}"][data-slot="${focused.dataset.slot}"]`
+    : null;
+  const selected = state.captures.find((capture) => capture.id === state.storageSelected && capture.storage_kind !== "graveyard");
+  if (!selected) state.storageSelected = null;
+  const team = state.captures.filter((capture) => capture.storage_kind === "team");
+  const box = state.captures.filter((capture) => capture.storage_kind === "box" && capture.storage_box === state.box);
+  const graveyard = state.captures.filter((capture) => capture.storage_kind === "graveyard");
+  loadPokemonNames([...team, ...box, ...graveyard]);
+  const name = (capture) => pokemonNames.get(capture.pokemon_id) || `Pokémon #${capture.pokemon_id}`;
+  const image = (capture) => `<img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${capture.pokemon_id}.png" alt="" loading="lazy">`;
+  const slots = (kind, boxNumber, count, captures) => Array.from({ length: count }, (_, index) => {
+    const number = index + 1;
+    const capture = captures.find((item) => item.storage_slot === number);
+    const label = `${kind === "team" ? "Team" : `Box ${boxNumber}`} slot ${number}: ${capture ? name(capture) : "empty"}`;
+    return `<button type="button" class="storage-slot ${capture ? "occupied" : ""} ${capture?.id === state.storageSelected ? "selected" : ""}"
+      data-storage-slot data-kind="${kind}" data-box="${boxNumber}" data-slot="${number}" ${capture ? `data-storage-id="${escapeHtml(capture.id)}" draggable="true"` : ""}
+      aria-label="${escapeHtml(label)}" aria-pressed="${capture?.id === state.storageSelected}" ${state.busy ? "disabled" : ""}>
+      ${capture ? `${image(capture)}<span>${escapeHtml(name(capture))}</span>` : `<span>${number}</span>`}</button>`;
+  }).join("");
+  $("#box-title").textContent = `Box ${state.box}`;
+  $("#box-previous").disabled = state.box === 1 || state.busy;
+  $("#box-next").disabled = state.box === 2147483647 || state.busy;
+  $("#box-slots").innerHTML = slots("box", state.box, 30, box);
+  $("#team-slots").innerHTML = slots("team", 0, 6, team);
+  $("#team-count").textContent = `${team.length}/6`;
+  $("#storage-selection").textContent = selected ? `Selected: ${name(selected)}` : "No Pokémon selected.";
+  $("#storage-cancel").hidden = !selected;
+  $("#storage-cancel").disabled = state.busy;
+  $("#storage-faint").disabled = !selected || state.busy;
+  $("#graveyard-slots").innerHTML = graveyard.length ? graveyard.map((capture) =>
+    `<div class="graveyard-entry">${image(capture)}<span>${escapeHtml(name(capture))}</span>
+      <button type="button" class="storage-button" data-restore="${escapeHtml(capture.id)}" aria-label="Restore ${escapeHtml(name(capture))}" ${state.busy ? "disabled" : ""}>Restore</button></div>`
+  ).join("") : '<span class="graveyard-empty">No fainted Pokémon.</span>';
+  if (focusSelector) storage.querySelector(focusSelector)?.focus();
+}
+
+async function changePlacement(id, data) {
+  if (!state.run || state.busy) return;
+  const run = state.run;
+  const request = state.runRequest;
+  state.busy = true;
+  $("#storage-message").textContent = "Saving…";
+  renderStorage();
+  try {
+    const captures = await api(`/api/runs/${run}/captures/${id}/placement`, "POST", data);
+    if (state.run !== run || state.runRequest !== request) return;
+    state.captures = captures;
+    state.storageSelected = null;
+    const restored = data.action === "restore" ? captures.find((capture) => capture.id === id) : null;
+    if (restored) state.box = restored.storage_box;
+    $("#storage-message").textContent = data.action === "faint" ? "Moved to the Graveyard." :
+      restored ? `Restored to Box ${restored.storage_box}, slot ${restored.storage_slot}.` : "Pokémon moved.";
+  } catch (error) {
+    if (state.run !== run || state.runRequest !== request) return;
+    $("#storage-message").textContent = error.message;
+    try {
+      const captures = await api(`/api/runs/${run}/captures`);
+      if (state.run === run && state.runRequest === request) state.captures = captures;
+    } catch (refreshError) {
+      $("#storage-message").textContent = `${error.message} Could not refresh storage: ${refreshError.message}`;
+    }
+  } finally {
+    state.busy = false;
+    if (state.run === run && state.runRequest === request) await refreshEncounterView();
+    else renderStorage();
+  }
+}
+
+function activateStorageSlot(slot) {
+  if (state.busy) return;
+  const id = slot.dataset.storageId;
+  if (!state.storageSelected) {
+    if (id) state.storageSelected = id;
+    renderStorage();
+  } else if (id === state.storageSelected) {
+    state.storageSelected = null;
+    renderStorage();
+  } else {
+    changePlacement(state.storageSelected, {
+      action: "move", kind: slot.dataset.kind, box: Number(slot.dataset.box), slot: Number(slot.dataset.slot)
+    });
+  }
+}
+
 async function familyFor(id) {
   if (!familyCache.has(id)) familyCache.set(id, (async () => {
     const pokemon = await getJson(`https://pokeapi.co/api/v2/pokemon/${id}/`);
@@ -42,6 +151,7 @@ async function familyFor(id) {
 
 async function refreshEncounterView() {
   const request = ++state.viewRequest;
+  renderStorage();
   if (!state.run || !state.rows.length) {
     renderEncounters();
     return;
@@ -172,6 +282,7 @@ $("#encounters").addEventListener("click", (event) => {
   const location = state.selected.name;
   state.busy = true;
   renderEncounters();
+  renderStorage();
   (async () => {
     try {
       if (capture) await api(`/api/runs/${run}/captures`, "POST", { location, pokemonId: Number(capture.dataset.capture) });
@@ -206,6 +317,9 @@ $("#player-form").addEventListener("submit", async (event) => {
     ++state.runRequest;
     state.run = "";
     state.captures = [];
+    state.storageSelected = null;
+    state.box = 1;
+    $("#storage-message").textContent = "";
     $("#run-select").innerHTML = '<option value="">Choose a run</option>' + runs.map((run) =>
       `<option value="${escapeHtml(run.id)}">${escapeHtml(run.name || `Run ${run.id}`)}</option>`).join("");
     $("#run-form").hidden = false;
@@ -229,6 +343,9 @@ $("#run-form").addEventListener("submit", async (event) => {
     state.run = run.id;
     ++state.runRequest;
     state.captures = [];
+    state.storageSelected = null;
+    state.box = 1;
+    $("#storage-message").textContent = "";
     $("#run-message").textContent = "Run created.";
     state.busy = false;
     await refreshEncounterView();
@@ -241,6 +358,10 @@ $("#run-select").addEventListener("change", async (event) => {
   const request = ++state.runRequest;
   state.run = "";
   state.captures = [];
+  state.storageSelected = null;
+  state.box = 1;
+  $("#storage-message").textContent = "";
+  renderStorage();
   ++state.viewRequest;
   if (!run) {
     await refreshEncounterView();
@@ -261,6 +382,37 @@ $("#run-select").addEventListener("change", async (event) => {
     await refreshEncounterView();
   }
 });
+$("#box-previous").addEventListener("click", () => { if (state.box > 1) { state.box--; renderStorage(); } });
+$("#box-next").addEventListener("click", () => { if (state.box < 2147483647) { state.box++; renderStorage(); } });
+$("#storage-cancel").addEventListener("click", () => { state.storageSelected = null; renderStorage(); });
+$("#storage-faint").addEventListener("click", () => {
+  if (state.storageSelected) changePlacement(state.storageSelected, { action: "faint" });
+});
+$("#storage").addEventListener("click", (event) => {
+  const restore = event.target.closest("[data-restore]");
+  if (restore) return void changePlacement(restore.dataset.restore, { action: "restore" });
+  const slot = event.target.closest("[data-storage-slot]");
+  if (slot) activateStorageSlot(slot);
+});
+$("#storage").addEventListener("dragstart", (event) => {
+  const slot = event.target.closest("[data-storage-id]");
+  if (!slot || state.busy) return event.preventDefault();
+  state.dragging = true;
+  state.storageSelected = slot.dataset.storageId;
+  event.dataTransfer.setData("text/plain", slot.dataset.storageId);
+  event.dataTransfer.effectAllowed = "move";
+});
+$("#storage").addEventListener("dragover", (event) => {
+  if (state.storageSelected && event.target.closest("[data-storage-slot]")) event.preventDefault();
+});
+$("#storage").addEventListener("drop", (event) => {
+  const slot = event.target.closest("[data-storage-slot]");
+  if (!slot || !state.storageSelected) return;
+  event.preventDefault();
+  state.dragging = false;
+  activateStorageSlot(slot);
+});
+$("#storage").addEventListener("dragend", () => { state.dragging = false; renderStorage(); });
 document.querySelectorAll(".filter").forEach((button) => button.addEventListener("click", () => {
   state.game = button.dataset.game;
   document.querySelectorAll(".filter").forEach((item) => {

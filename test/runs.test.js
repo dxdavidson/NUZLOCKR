@@ -31,6 +31,13 @@ test("does not assume game order for unranked locations", () => {
   assert.equal(result[0].unknown, true);
 });
 
+test("a fainted capture still excludes its evolution family", () => {
+  const fainted = { ...capture, storage_kind: "graveyard" };
+  const result = applyCaptures([row(1, 50), row(2, 50)], [fainted], "unova-route-20", families);
+  assert.ok(result.every((item) => item.pokemonUrl !== row(1, 50).pokemonUrl));
+  assert.ok(result.every((item) => item.rateLabel === "100%"));
+});
+
 test("a capture makes its whole location unavailable and isolated conditions stay separate", () => {
   const result = applyCaptures([row(1, 50), row(2, 50), row(3, 25, ["black-2"], ["winter"])], [capture], "unova-route-19", families);
   assert.ok(result.every((item) => item.rateLabel === "No available encounters"));

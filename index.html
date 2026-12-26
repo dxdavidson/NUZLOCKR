@@ -62,6 +62,36 @@
           <label id="run-select-label" hidden>Run <select id="run-select"><option value="">Choose a run</option></select></label>
           <p id="run-message" role="status">Open a player to record captures. Names are not private.</p>
         </section>
+        <section id="storage" class="storage-card" aria-label="Team and Pokémon boxes" hidden>
+          <div class="storage-heading">
+            <div><h2>Team &amp; boxes</h2><p>Select a Pokémon, then a slot to move or swap it.</p></div>
+            <button type="button" id="storage-cancel" class="storage-button" hidden>Cancel selection</button>
+          </div>
+          <div id="storage-message" class="storage-message" role="status"></div>
+          <div class="storage-layout">
+            <div class="box-panel">
+              <div class="storage-toolbar">
+                <button type="button" id="box-previous" class="storage-button" aria-label="Previous box">←</button>
+                <strong id="box-title">Box 1</strong>
+                <button type="button" id="box-next" class="storage-button" aria-label="Next box">→</button>
+              </div>
+              <div id="box-slots" class="box-slots" aria-label="Box slots"></div>
+            </div>
+            <div class="team-panel">
+              <h3>Team <span id="team-count"></span></h3>
+              <div id="team-slots" class="team-slots" aria-label="Team slots"></div>
+            </div>
+          </div>
+          <div class="storage-actions">
+            <span id="storage-selection">No Pokémon selected.</span>
+            <button type="button" id="storage-faint" class="storage-button danger" disabled>Mark as fainted</button>
+          </div>
+          <div class="graveyard-panel">
+            <h3>Graveyard</h3>
+            <p>Fainted Pokémon remain caught. Restore them to the first free box slot if needed.</p>
+            <div id="graveyard-slots" class="graveyard-slots"></div>
+          </div>
+        </section>
         <div class="section-top">
           <div>
             <div class="kicker"><span class="kicker-line"></span> LOCATION DETAILS</div>

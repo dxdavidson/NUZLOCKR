@@ -18,9 +18,11 @@ The server listens on all network interfaces and uses the `PORT` environment var
 
 ## Player runs and captures
 
-Apply the initial PostgreSQL migration once to an empty database, as described in [database-schema.md](docs/database-schema.md). Set the server's `DATABASE_URL` to the PostgreSQL connection string before starting. On Railway, reference the PostgreSQL service's `DATABASE_URL` from the app service; never put the connection string in browser code or commit it. The encounter guide still works without this variable, but recording runs requires the database and an internet connection.
+Apply the PostgreSQL migrations in order, as described in [database-schema.md](docs/database-schema.md). If the initial schema is already deployed, apply only the new storage migration before deploying this version; do not rerun the initial schema. Set the server's `DATABASE_URL` to the PostgreSQL connection string before starting. On Railway, reference the PostgreSQL service's `DATABASE_URL` from the app service; never put the connection string in browser code or commit it. The encounter guide still works without this variable, but recording runs requires the database and an internet connection.
 
 Open or create a player by entering a name, create or select a run, and record or remove captures from encounter rows. Names are case-insensitive and **not authenticated**: anyone who knows a name can access and modify its runs. Do not use this for private data. Captures apply across both games; a location and an evolution family can each be captured only once per run.
+
+Each run has boxes of 30 slots, a team of six, and a Graveyard. New captures go into the first free box slot. Select a Pokémon and then another slot to move or swap it, or drag it; select it and choose **Mark as fainted** to move it to the Graveyard. Restore returns it to the first free box slot. Fainting or restoring does not delete the capture or make its family available again. More numbered boxes are available using the box arrows.
 
 Caught families are hidden on later ranked locations and marked unavailable on earlier ones. Unranked locations show an unknown-order warning instead of assuming their position. Eligible rates are normalized separately per game, area, method, and conditions; incomplete upstream totals are marked as estimates. Family lookups and capture validation require PokéAPI; failures are reported rather than recording unverified data. Captures are not available offline or queued for later.
 

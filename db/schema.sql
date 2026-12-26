@@ -39,6 +39,9 @@ CREATE TABLE captures (
   location_name text NOT NULL,
   pokemon_id integer NOT NULL,
   evolution_chain_id integer NOT NULL,
+  storage_kind text NOT NULL,
+  storage_box integer,
+  storage_slot integer,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT captures_location_name_valid CHECK (
     char_length(location_name) BETWEEN 1 AND 128
@@ -47,7 +50,16 @@ CREATE TABLE captures (
   CONSTRAINT captures_pokemon_chain_fkey FOREIGN KEY (pokemon_id, evolution_chain_id)
     REFERENCES pokemon_catalog (pokemon_id, evolution_chain_id),
   CONSTRAINT captures_run_location_key UNIQUE (run_id, location_name),
-  CONSTRAINT captures_run_evolution_chain_key UNIQUE (run_id, evolution_chain_id)
+  CONSTRAINT captures_run_evolution_chain_key UNIQUE (run_id, evolution_chain_id),
+  CONSTRAINT captures_storage_valid CHECK (
+    (storage_kind = 'team' AND storage_box IS NOT NULL AND storage_box = 0
+      AND storage_slot IS NOT NULL AND storage_slot BETWEEN 1 AND 6)
+    OR (storage_kind = 'box' AND storage_box IS NOT NULL AND storage_box > 0
+      AND storage_slot IS NOT NULL AND storage_slot BETWEEN 1 AND 30)
+    OR (storage_kind = 'graveyard' AND storage_box IS NULL AND storage_slot IS NULL)
+  ),
+  CONSTRAINT captures_storage_position_key UNIQUE (run_id, storage_kind, storage_box, storage_slot)
+    DEFERRABLE INITIALLY DEFERRED
 );
 
 COMMIT;

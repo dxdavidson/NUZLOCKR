@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { firstBoxPosition, planPlacement, StorageError } from "./storage.js";
 
 const locations = JSON.parse(await readFile(new URL("../locations.json", import.meta.url), "utf8"));
 const indexedLocations = new Map(locations.map((location) => [location.name, location]));
@@ -73,6 +74,19 @@ function send(response, status, data) {
   response.end(JSON.stringify(data));
 }
 
+async function lockRun(client, runId) {
+  const result = await client.query("SELECT id FROM runs WHERE id = $1 FOR UPDATE", [runId]);
+  if (!result.rows.length) throw new HttpError(404, "Run not found.");
+}
+
+async function getCaptures(client, runId) {
+  const result = await client.query(
+    "SELECT id, location_name, pokemon_id, evolution_chain_id, storage_kind, storage_box, storage_slot FROM captures WHERE run_id = $1 ORDER BY id",
+    [runId]
+  );
+  return result.rows;
+}
+
 export async function handleApi(request, response, pool) {
   try {
     if (!pool) throw new HttpError(503, "Database is not configured.");
@@ -105,8 +119,7 @@ export async function handleApi(request, response, pool) {
       if (method === "GET") {
         result = await pool.query("SELECT id FROM runs WHERE id = $1", [runId]);
         if (!result.rows.length) throw new HttpError(404, "Run not found.");
-        result = await pool.query("SELECT id, location_name, pokemon_id, evolution_chain_id FROM captures WHERE run_id = $1 ORDER BY id", [runId]);
-        return send(response, 200, result.rows);
+        return send(response, 200, await getCaptures(pool, runId));
       }
       if (method === "POST") {
         const { location, pokemonId } = await bodyJson(request);
@@ -114,8 +127,10 @@ export async function handleApi(request, response, pool) {
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
+          await lockRun(client, runId);
+          const position = firstBoxPosition(await getCaptures(client, runId));
           await client.query("INSERT INTO pokemon_catalog (pokemon_id, evolution_chain_id) VALUES ($1, $2) ON CONFLICT (pokemon_id) DO NOTHING", [pokemonId, chainId]);
-          result = await client.query("INSERT INTO captures (run_id, location_name, pokemon_id, evolution_chain_id) VALUES ($1, $2, $3, $4) RETURNING id, location_name, pokemon_id, evolution_chain_id", [runId, location, pokemonId, chainId]);
+          result = await client.query("INSERT INTO captures (run_id, location_name, pokemon_id, evolution_chain_id, storage_kind, storage_box, storage_slot) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, location_name, pokemon_id, evolution_chain_id, storage_kind, storage_box, storage_slot", [runId, location, pokemonId, chainId, position.storage_kind, position.storage_box, position.storage_slot]);
           await client.query("COMMIT");
         } catch (error) {
           await client.query("ROLLBACK");
@@ -126,10 +141,43 @@ export async function handleApi(request, response, pool) {
         return send(response, 201, result.rows[0]);
       }
     }
+    if ((match = path.match(/^\/api\/runs\/([^/]+)\/captures\/([^/]+)\/placement$/)) && isId(match[1]) && isId(match[2]) && method === "POST") {
+      const [runId, captureId] = [match[1], match[2]];
+      const data = await bodyJson(request);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await lockRun(client, runId);
+        const changes = planPlacement(await getCaptures(client, runId), captureId, data);
+        for (const change of changes) {
+          await client.query("UPDATE captures SET storage_kind = $3, storage_box = $4, storage_slot = $5 WHERE run_id = $1 AND id = $2",
+            [runId, change.id, change.storage_kind, change.storage_box, change.storage_slot]);
+        }
+        const captures = await getCaptures(client, runId);
+        await client.query("COMMIT");
+        return send(response, 200, captures);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
     if ((match = path.match(/^\/api\/runs\/([^/]+)\/captures\/([^/]+)$/)) && isId(match[1]) && isId(match[2]) && method === "DELETE") {
-      result = await pool.query("DELETE FROM captures WHERE run_id = $1 AND id = $2 RETURNING id", [match[1], match[2]]);
-      if (!result.rows.length) throw new HttpError(404, "Capture not found.");
-      return send(response, 200, { deleted: true });
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await lockRun(client, match[1]);
+        result = await client.query("DELETE FROM captures WHERE run_id = $1 AND id = $2 RETURNING id", [match[1], match[2]]);
+        if (!result.rows.length) throw new HttpError(404, "Capture not found.");
+        await client.query("COMMIT");
+        return send(response, 200, { deleted: true });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+      }
     }
     throw new HttpError(404, "API endpoint not found.");
   } catch (error) {
@@ -137,7 +185,8 @@ export async function handleApi(request, response, pool) {
     if (error.constraint === "captures_run_evolution_chain_key") return send(response, 409, { error: "Two Pokémon from the same family cannot be caught." });
     if (error.constraint === "captures_pokemon_chain_fkey") return send(response, 409, { error: "Pokémon family mapping has changed; reconciliation is required." });
     if (error.constraint === "captures_run_id_fkey") return send(response, 404, { error: "Run not found." });
-    if (error instanceof HttpError) return send(response, error.status, { error: error.message });
+    if (error instanceof HttpError || error instanceof StorageError) return send(response, error.status, { error: error.message });
+    if (error.constraint === "captures_storage_position_key") return send(response, 409, { error: "That storage slot is already occupied. Please retry." });
     console.error("API request failed:", error);
     return send(response, 500, { error: "Request failed. Please try again." });
   }

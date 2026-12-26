@@ -123,7 +123,7 @@ Matching slots are merged when Pokémon, area, method, conditions, level ranges,
 - Persistent repository data: [locations.json](../locations.json).
 - Browser memory: location list, selected location, game filter, encounter rows, request sequence, and an in-memory location-area cache in [src/app.js](../src/app.js).
 - Browser Cache Storage:
-  - `unova-shell-v10` for the app shell.
+  - `unova-shell-v11` for the app shell.
   - `unova-data-v1` for location-area API responses and sprites.
 - PostgreSQL stores players, runs, the Pokémon family catalog, and captures. The service worker does not cache application API responses. See [database-schema.md](database-schema.md).
 
